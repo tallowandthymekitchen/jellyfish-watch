@@ -1,0 +1,87 @@
+name: Check launches
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+    inputs:
+      test_alert:
+        description: Send a test alert to my phone
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: check-launches
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that the alert channel is set
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: if (-not $env:NTFY_TOPIC) { throw 'Add a repository secret named NTFY_TOPIC first.' }
+
+      - name: Send a test alert
+        if: github.event_name == 'workflow_dispatch' && inputs.test_alert
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          $body = @{ topic = $env:NTFY_TOPIC.Trim(); title = 'Jellyfish alerts are on'; message = 'This is a test. Real alerts will arrive silently like this one.'; priority = 2; tags = @('rocket') } | ConvertTo-Json
+          Invoke-RestMethod 'https://ntfy.sh' -Method Post -Body $body -ContentType 'application/json' | Out-Null
+
+      # An outage at the launch service skips this round; the dashboard warns when data gets old.
+      - name: Check launches and queue alerts
+        id: check
+        continue-on-error: true
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          tzutil /s "Eastern Standard Time"
+          .\Check-Launches.ps1
+
+      # The weekly heartbeat stops GitHub from pausing the schedule after 60 quiet days.
+      - name: Remember which alerts were queued
+        if: steps.check.outcome == 'success'
+        run: |
+          $now = [DateTime]::UtcNow
+          "{0}-{1:00}" -f $now.Year, [Math]::Ceiling($now.DayOfYear / 7) | Set-Content heartbeat.txt
+          git add state.json heartbeat.txt
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -q -m 'Update alert state'
+            git push -q
+          }
+          exit $LASTEXITCODE
+
+      - name: Build the dashboard
+        if: steps.check.outcome == 'success'
+        run: |
+          New-Item -ItemType Directory site | Out-Null
+          Copy-Item index.html, data.js site
+
+      - uses: actions/configure-pages@v6
+        if: steps.check.outcome == 'success'
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.check.outcome == 'success'
+        with:
+          path: site
+      - id: deploy
+        if: steps.check.outcome == 'success'
+        uses: actions/deploy-pages@v5
