@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpaceX launches and jellyfish watch</title>
+<style>
+  :root { --bg:#0d1726; --panel:#142236; --line:#2a3d57; --text:#e9eff7; --dim:#a3b4c9; --glow:#9be7f0; --amber:#ffc27a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; }
+  main { max-width:980px; margin:0 auto; padding:32px 20px 64px; }
+  h1,h2,h3,p { margin:0; }
+  h1 { font-size:20px; font-weight:600; }
+  h2 { font-size:18px; font-weight:600; margin:40px 0 8px; }
+  a { color:var(--glow); }
+  a:focus-visible, summary:focus-visible { outline:2px solid var(--glow); outline-offset:3px; border-radius:3px; }
+  .dim { color:var(--dim); }
+  header { display:flex; flex-wrap:wrap; gap:4px 20px; justify-content:space-between; align-items:baseline; margin-bottom:20px; }
+  .warn { border:1px solid var(--amber); color:var(--amber); border-radius:8px; padding:10px 14px; margin-bottom:16px; }
+  .hero { background:var(--panel); border-radius:14px; overflow:hidden; }
+  .hero .body { padding:24px; }
+  .hero h3 { font-size:30px; line-height:1.2; font-weight:650; margin:4px 0 8px; text-wrap:balance; }
+  .count { font-size:24px; font-variant-numeric:tabular-nums; margin-top:14px; }
+  .sky { display:block; width:100%; height:auto; background:linear-gradient(#0a1322,#1c3654 78%,#4a5d6e); }
+  .row { display:grid; grid-template-columns:1fr auto; gap:4px 20px; padding:16px 0; border-top:1px solid var(--line); }
+  .row h3 { font-size:17px; font-weight:600; }
+  .row .right { text-align:right; }
+  .tag { display:inline-block; padding:2px 10px; border-radius:99px; border:1px solid var(--line); color:var(--dim); font-size:14px; white-space:nowrap; }
+  .tag.Excellent { background:var(--glow); border-color:var(--glow); color:#08222a; font-weight:600; }
+  .tag.Good { border-color:var(--glow); color:var(--glow); font-weight:600; }
+  .tag.Possible { border-color:var(--amber); color:var(--amber); }
+  .num { font-variant-numeric:tabular-nums; }
+  .slip { color:var(--amber); }
+  summary { cursor:pointer; padding:14px 0; border-top:1px solid var(--line); margin-top:24px; }
+  ul { list-style:none; margin:0; padding:0; }
+  li { display:flex; justify-content:space-between; gap:20px; padding:8px 0; border-top:1px solid var(--line); }
+  li span:last-child { text-align:right; }
+  @media (max-width:560px) { .row { grid-template-columns:1fr; } .row .right { text-align:left; } .hero h3 { font-size:24px; } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>SpaceX launches and jellyfish watch</h1><p class="dim" id="updated">Loading…</p></header>
+  <div id="app"></div>
+</main>
+<script>
+const $ = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k != null)); return e; };
+const when = s => new Date(s).toLocaleString([], { weekday:'short', month:'short', day:'numeric', hour:'numeric', minute:'2-digit' });
+const time = (s, add = 0) => new Date(+new Date(s) + add * 1000).toLocaleTimeString([], { hour:'numeric', minute:'2-digit' });
+let data;
+
+function countdown(net) {
+  let s = Math.floor((new Date(net) - Date.now()) / 1000);
+  if (s < 0) return 'Lifted off, or running late';
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return (d ? d + 'd ' : '') + h + 'h ' + String(m).padStart(2, '0') + 'm ' + String(s % 60).padStart(2, '0') + 's';
+}
+function stream(l) {
+  if (!l.stream || !/^https?:\/\//.test(l.stream)) return null;
+  const a = $('a', '', 'Watch the stream'); a.href = l.stream; a.target = '_blank'; a.rel = 'noopener'; return a;
+}
+function tag(l) { return $('span', 'tag ' + l.rating, l.rating === 'Unlikely' ? 'Jellyfish unlikely' : 'Jellyfish: ' + l.rating.toLowerCase()); }
+function lookText(l) {
+  const k = l.look; if (!k) return null;
+  return `Look low in the ${k.direction}, about ${k.elevation}° up, from ${time(l.net, k.start)} to ${time(l.net, k.end)}. ` +
+    (k.directionGuess ? 'The flight direction isn’t public, so this is a best guess. ' : '') + 'You’ll need a clear view near the horizon.';
+}
+// The view from home: compass bearing across, height above the horizon up.
+function sky(l) {
+  const pts = l.path || []; if (pts.length < 2) return null;
+  const NS = 'http://www.w3.org/2000/svg', W = 940, H = 250, G = 206;
+  const el = (n, a, t) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (t) e.textContent = t; return e; };
+  const mid = (Math.min(...pts.map(p => p[1])) + Math.max(...pts.map(p => p[1]))) / 2, span = 100;
+  const x = az => W / 2 + (az - mid) * W / span, y = e => G - e * 12;
+  const svg = el('svg', { viewBox:`0 0 ${W} ${H}`, class:'sky', role:'img', 'aria-label':'Expected path across your horizon' });
+  for (const e of [5, 10, 15]) svg.append(el('line', { x1:0, x2:W, y1:y(e), y2:y(e), stroke:'#fff', 'stroke-opacity':.13 }), el('text', { x:10, y:y(e) - 5, fill:'#c3d1e2', 'font-size':13 }, e + '° up'));
+  const up = pts.filter(p => p[2] >= 0);
+  const glow = up.filter(p => p[3]).map(p => x(p[1]) + ',' + y(p[2])).join(' ');
+  for (const w of [30, 16]) svg.append(el('polyline', { points:glow, fill:'none', stroke:'#9be7f0', 'stroke-width':w, 'stroke-opacity':.13, 'stroke-linecap':'round', 'stroke-linejoin':'round' }));
+  for (let i = 1; i < up.length; i++) {
+    const a = up[i - 1], b = up[i], lit = b[3];
+    const o = { x1:x(a[1]), y1:y(a[2]), x2:x(b[1]), y2:y(b[2]), 'stroke-linecap':'round' };
+    svg.append(el('line', { ...o, stroke: lit ? '#9be7f0' : '#7f93ab', 'stroke-width': lit ? 4 : 2 }));
+  }
+  svg.append(el('rect', { x:0, y:G, width:W, height:H - G, fill:'#0a111c' }));
+  const names = { 0:'N', 45:'NE', 90:'E', 135:'SE', 180:'S', 225:'SW', 270:'W', 315:'NW' };
+  for (const d in names) for (const k of [-360, 0, 360]) { const px = x(+d + k); if (px > 20 && px < W - 20) svg.append(el('text', { x:px, y:G + 27, fill:'#e9eff7', 'font-size':16, 'text-anchor':'middle' }, names[d])); }
+  return svg;
+}
+function slip(l) { return l.slip ? $('p', 'slip', `If it slips to around ${time(l.slip.net)}, the light would be ${l.slip.rating.toLowerCase()} for a jellyfish.`) : null; }
+
+function hero(l, label) {
+  const c = $('p', 'count', countdown(l.net)); c.dataset.net = l.net;
+  const look = lookText(l), pic = l.look ? sky(l) : null;
+  return $('section', 'hero', pic, $('div', 'body', $('p', 'dim', label), $('h3', '', l.name), tag(l),
+    c, $('p', '', when(l.net)), $('p', 'dim', `${l.rocket} from ${l.pad}, ${l.location}`),
+    $('p', '', l.reason || ''), look ? $('p', '', look) : null, slip(l), stream(l)));
+}
+function row(l) {
+  return $('article', 'row',
+    $('div', '', $('h3', '', l.name), $('p', 'dim', `${l.rocket} from ${l.location}`), $('p', '', l.reason || ''), l.look ? $('p', '', lookText(l)) : null, slip(l), stream(l)),
+    $('div', 'right', $('p', 'num', when(l.net)), l.status === 'Hold' ? $('p', 'slip', 'On hold') : null, tag(l)));
+}
+window.receive = d => { data = d; draw(); };
+function draw() {
+  const app = document.getElementById('app'), openLater = app.querySelector('details')?.open;
+  const all = [].concat(data.launches || []);
+  const timed = all.filter(l => l.precise && !l.done && new Date(l.net) > Date.now() - 36e5);
+  const later = all.filter(l => !l.precise);
+  const jelly = timed.find(l => l.rating !== 'Unlikely'), first = jelly || timed[0];
+  const age = (Date.now() - new Date(data.updated)) / 36e5;
+  document.getElementById('updated').textContent = `For ${data.place}. Updated ${when(data.updated)}`;
+  const out = [];
+  if (age > 2) out.push($('p', 'warn', `This is ${Math.round(age)} hours old. The cloud checker may be having trouble, so confirm times on the stream.`));
+  if (data.alertProblems) out.push($('p', 'warn', 'The last check couldn’t reach ntfy, so phone alerts may be out of date. It will try again at the next check.'));
+  if (first) out.push(hero(first, jelly ? 'Next jellyfish chance' : 'Next launch'));
+  if (!jelly) out.push($('p', 'dim', 'No launch with a set time looks good for a jellyfish from here yet.')), out.at(-1).style.marginTop = '14px';
+  const rest = timed.filter(l => l !== first);
+  if (rest.length) out.push($('h2', '', 'Launch times set'), ...rest.map(row));
+  if (later.length) {
+    const s = $('details', '', $('summary', '', `${later.length} more without a set time`),
+      $('ul', '', ...later.map(l => $('li', '', $('span', '', l.name), $('span', 'dim', (l.precision === 'Day' || l.precision === 'Hour' ? new Date(l.net).toLocaleDateString([], { month:'short', day:'numeric' }) : new Date(l.net).toLocaleDateString([], { month:'long', year:'numeric', timeZone:'UTC' })) + ', tentative')))));
+    s.open = !!openLater; out.push(s);
+  }
+  app.replaceChildren(...out);
+}
+function load() {
+  const s = document.createElement('script'); s.src = 'data.js?' + Date.now();
+  s.onload = () => s.remove();
+  s.onerror = () => { s.remove(); if (!data) document.getElementById('updated').textContent = 'No launch data yet. The first check may still be running.'; };
+  document.head.append(s);
+}
+load(); setInterval(load, 3e5);
+setInterval(() => document.querySelectorAll('[data-net]').forEach(e => e.textContent = countdown(e.dataset.net)), 1000);
+</script>
+</body>
+</html>
